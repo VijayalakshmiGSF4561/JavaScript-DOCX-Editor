@@ -24,7 +24,7 @@ The service checks file extensions, ZIP package structure, and size before conve
 | `POST /api/documenteditor/Compare` | `original`, `revised` | JSON with `original` and `comparison` SFDT objects |
 | `POST /api/documenteditor/Pdf` | `document` | PDF attachment |
 
-Both routes require `X-Document-Review: 1`. The smoke test in `server/smoke-test.py` checks invalid uploads, the request guard, the returned tracked revisions, and PDF output. It accepts `REVIEW_TEST_URL` to target the running sample service.
+Both routes require `X-Document-Review: 1`. The Node.js 22 smoke test in `server/smoke-test.mjs` checks invalid uploads, the request guard, the returned tracked revisions, and PDF output. It accepts `REVIEW_TEST_URL` to target the running sample service.
 
 ## Reference implementations
 
