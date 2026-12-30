@@ -55,11 +55,13 @@
     <main>
         <h1>Side-by-side document review</h1>
         <p>Upload two DOCX files (up to 10 MiB each). The self-hosted service compares them and returns tracked changes.</p>
+        <p>This fictional subcontract exercise demonstrates document review. It does not replace RIXBUILD’s existing approval flow.</p>
         <div class="uploads">
             <div class="upload"><label for="originalFileInput">Original document</label><input type="file" id="originalFileInput" accept=".docx"></div>
             <div class="upload"><label for="revisedFileInput">Revised document</label><input type="file" id="revisedFileInput" accept=".docx"></div>
         </div>
         <div class="actions">
+            <button id="exampleButton">Load fictional subcontract files</button>
             <button id="compareButton" disabled>Compare documents</button>
             <button id="showRevisionsButton" disabled>Open review pane</button>
             <button id="downloadButton" disabled>Save approved DOCX</button>

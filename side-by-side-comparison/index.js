@@ -4,6 +4,7 @@ var statusLine = document.getElementById('status');
 var busy = false;
 var ready = false;
 
+var example = new ej.buttons.Button({}, '#exampleButton');
 var compare = new ej.buttons.Button({ isPrimary: true, disabled: true }, '#compareButton');
 var review = new ej.buttons.Button({ disabled: true }, '#showRevisionsButton');
 var download = new ej.buttons.Button({ disabled: true }, '#downloadButton');
@@ -48,7 +49,7 @@ function status(message, error) {
 }
 
 function updateControls() {
-    originalInput.disabled = revisedInput.disabled = busy;
+    example.disabled = originalInput.disabled = revisedInput.disabled = busy;
     compare.disabled = busy || !originalInput.files.length || !revisedInput.files.length;
     review.disabled = download.disabled = pdf.disabled = busy || !ready;
 }
@@ -75,6 +76,33 @@ function changeFile(event) {
 }
 originalInput.addEventListener('change', changeFile);
 revisedInput.addEventListener('change', changeFile);
+
+example.element.addEventListener('click', async function () {
+    if (ready && !window.confirm('Replace the current review and discard any unsaved changes?')) return;
+    busy = true;
+    updateControls();
+    status('Loading the fictional subcontract files…');
+    try {
+        var names = ['subcontract-v1.docx', 'subcontract-v2.docx'];
+        var files = await Promise.all(names.map(async function (name) {
+            var response = await fetch('./documents/' + name);
+            if (!response.ok) throw new Error('The sample documents could not be loaded.');
+            return new File([await response.blob()], name);
+        }));
+        [originalInput, revisedInput].forEach(function (input, index) {
+            var selection = new DataTransfer();
+            selection.items.add(files[index]);
+            input.files = selection.files;
+        });
+        clearReview();
+        status('Fictional subcontract files loaded. Select Compare documents to review them.');
+    } catch (error) {
+        status(error.message, true);
+    } finally {
+        busy = false;
+        updateControls();
+    }
+});
 
 async function post(action, form) {
     var response = await fetch('/api/documenteditor/' + action, {

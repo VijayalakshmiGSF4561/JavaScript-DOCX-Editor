@@ -5,6 +5,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="../documents/*.docx" Link="wwwroot/documents/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Syncfusion.EJ2.WordEditor.AspNet.Core" Version="35.1.40" />
     <PackageReference Include="Syncfusion.DocIORenderer.Net.Core" Version="35.1.40" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.150.1" />
