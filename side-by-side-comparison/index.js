@@ -1,246 +1,154 @@
-// Inject Document Editor Container modules
+var originalInput = document.getElementById('originalFileInput');
+var revisedInput = document.getElementById('revisedFileInput');
+var statusLine = document.getElementById('status');
+var busy = false;
+var ready = false;
+
+var compare = new ej.buttons.Button({ isPrimary: true, disabled: true }, '#compareButton');
+var review = new ej.buttons.Button({ disabled: true }, '#showRevisionsButton');
+var download = new ej.buttons.Button({ disabled: true }, '#downloadButton');
+var pdf = new ej.buttons.Button({ disabled: true }, '#pdfButton');
+
 ej.documenteditor.DocumentEditorContainer.Inject(ej.documenteditor.Toolbar);
 
-var serviceUrl = 'https://document.syncfusion.com/web-services/docx-editor/api/documenteditor/'; //only for demo purpose.
-var editor1, editor2;
-var originalFile = null, revisedFile = null;
-
-// Syncfusion EJ2 Button Initialization (ES5 style):
-var compareButtonEJ = new ej.buttons.Button({ isPrimary: true, disabled: true }, '#compareButton');
-var downloadButtonEJ = new ej.buttons.Button({ iconCss: 'e-icons e-download', cssClass: 'e-outline e-primary', disabled: true }, '#downloadButton');
-var showRevisionsButtonEJ = new ej.buttons.Button({ iconCss: 'e-icons e-eye' }, '#showRevisionsButton');
-
-var originalFileInput = document.getElementById('originalFileInput');
-var revisedFileInput = document.getElementById('revisedFileInput');
-var showTrackedChanges = document.getElementById('showResultCheckbox');
-var compareButton = document.getElementById('compareButton');
-var downloadButton = document.getElementById('downloadButton');
-var editor2Label = document.getElementById('rightEditorTitle');
-var removeOriginalFileSpan = document.getElementById('removeOriginalFile');
-var removeRevisedFileSpan = document.getElementById('removeRevisedFile');
-var showRevisionsButton = document.getElementById('showRevisionsButton');
-
-editor1 = new ej.documenteditor.DocumentEditorContainer({
-    serviceUrl: serviceUrl,
-    enableToolbar: false,
-    showPropertiesPane: false,
-    height: '100%'
+var left = new ej.documenteditor.DocumentEditorContainer({
+    enableToolbar: false, showPropertiesPane: false, restrictEditing: true, height: '100%'
 });
-editor1.appendTo('#editorContainer1');
-editor2 = new ej.documenteditor.DocumentEditorContainer({
-    serviceUrl: serviceUrl,
-    enableToolbar: false,
-    showPropertiesPane: false,
-    height: '100%'
+var right = new ej.documenteditor.DocumentEditorContainer({
+    enableToolbar: true, toolbarItems: ['Comments'], showPropertiesPane: false,
+    enableComment: true, currentUser: 'Reviewer', height: '100%'
 });
-editor2.appendTo('#editorContainer2');
+left.appendTo('#editorContainer1');
+right.appendTo('#editorContainer2');
+var original = left.documentEditor;
+var result = right.documentEditor;
+original.isReadOnly = result.isReadOnly = true;
 
-// Open the default documents in the editors on page load.
-editor1.documentEditor.open(JSON.stringify(window.originalDocument));
-editor2.documentEditor.showRevisions = false;
-editor2.documentEditor.open(JSON.stringify(window.revisedDocument));
+[original, result].forEach(function (editor) {
+    editor.beforeXmlHttpRequestSend = function (args) { args.cancel = true; };
+});
 
-wireDocumentEditorScrollSync();
+var synchronizing = false;
+function sync(source, target) {
+    if (!ready || synchronizing || typeof source.selection.getScrollPosition !== 'function' ||
+        typeof target.selection.setScrollPosition !== 'function') return;
+    var position = source.selection.getScrollPosition();
+    var current = target.selection.getScrollPosition();
+    if (current.scrollTop === position.scrollTop) return;
+    synchronizing = true;
+    target.selection.setScrollPosition({ scrollTop: position.scrollTop });
+    requestAnimationFrame(function () { synchronizing = false; });
+}
+original.viewChange = function () { sync(original, result); };
+result.viewChange = function () { sync(result, original); };
 
-function updateButtonStates() {
-    compareButtonEJ.disabled = !(originalFile != null && revisedFile != null);
-    downloadButtonEJ.disabled = compareButtonEJ.disabled;
+function status(message, error) {
+    statusLine.textContent = message;
+    statusLine.dataset.error = error ? 'true' : 'false';
 }
 
-function setOriginalFileName() {
-    var originalFileNameElement = document.getElementById('originalFileName');
-    if (originalFileNameElement) {
-        if (originalFile) {
-            var size = Math.round(originalFile.size / 1024);
-            originalFileNameElement.textContent = originalFile.name + ' (' + size + ' KB)';
-        }
-        else {
-            originalFileNameElement.textContent = 'Supported formats: SFDT, DOCX';
-        }
+function updateControls() {
+    originalInput.disabled = revisedInput.disabled = busy;
+    compare.disabled = busy || !originalInput.files.length || !revisedInput.files.length;
+    review.disabled = download.disabled = pdf.disabled = busy || !ready;
+}
+
+function clearReview() {
+    ready = false;
+    original.openBlank();
+    result.openBlank();
+    result.isReadOnly = true;
+}
+
+function changeFile(event) {
+    var input = event.target;
+    var file = input.files[0];
+    clearReview();
+    if (file && (!/\.docx$/i.test(file.name) || !file.size || file.size > 10 * 1024 * 1024)) {
+        input.value = '';
+        status('Choose a non-empty DOCX file no larger than 10 MiB.', true);
+    } else {
+        status(originalInput.files.length && revisedInput.files.length ?
+            'Both files are ready to compare.' : 'Choose an original and a revised document to begin.');
     }
+    updateControls();
 }
+originalInput.addEventListener('change', changeFile);
+revisedInput.addEventListener('change', changeFile);
 
-function setRevisedFileName() {
-    var revisedFileNameElement = document.getElementById('revisedFileName');
-    if (revisedFileNameElement) {
-        if (revisedFile) {
-            var size = Math.round(revisedFile.size / 1024);
-            revisedFileNameElement.textContent = revisedFile.name + ' (' + size + ' KB)';
-        }
-        else {
-            revisedFileNameElement.textContent = 'Supported formats: SFDT, DOCX';
-        }
-    }
-}
-
-function showHideWaitingIndicator(show) {
-    var waitingPopUp = document.getElementById('waiting-popup');
-    var inActiveDiv = document.getElementById('popup-overlay');
-    if (waitingPopUp && inActiveDiv) {
-        inActiveDiv.style.display = show ? 'block' : 'none';
-        waitingPopUp.style.display = show ? 'block' : 'none';
-    }
-}
-
-function wireDocumentEditorScrollSync() {
-    if (editor1 && editor1.documentEditor && editor2 && editor2.documentEditor) {
-        editor1.documentEditor.viewChange = function () {
-            var pos = editor1.documentEditor.selection.getScrollPosition();
-            editor2.documentEditor.selection.setScrollPosition(pos);
-        };
-        editor2.documentEditor.viewChange = function () {
-            var pos = editor2.documentEditor.selection.getScrollPosition();
-            editor1.documentEditor.selection.setScrollPosition(pos);
-        };
-    }
-}
-
-originalFileInput.addEventListener('change', function (e) {
-    originalFile = e.target.files[0] || null;
-    updateButtonStates();
-    setOriginalFileName();
-});
-revisedFileInput.addEventListener('change', function (e) {
-    revisedFile = e.target.files[0] || null;
-    updateButtonStates();
-    setRevisedFileName();
-});
-
-// Add event listeners for clicking the remove icon for file names.
-removeOriginalFileSpan.addEventListener('click', function (e) {
-    originalFile = null;
-    updateButtonStates();
-    setOriginalFileName();
-});
-
-removeRevisedFileSpan.addEventListener('click', function (e) {
-    revisedFile = null;
-    updateButtonStates();
-    setRevisedFileName();
-});
-
-showTrackedChanges.addEventListener('change', function (e) {
-    editor2Label.textContent = e.target.checked ? 'Result Document (with tracked changes)' : 'Revised Document';
-    showRevisionsButton.style.display = e.target.checked ? 'block' : 'none';
-});
-
-compareButton.addEventListener('click', function () {
-    onCompare(originalFile, revisedFile, showTrackedChanges.checked);
-});
-
-downloadButton.addEventListener('click', onDownload);
-
-showRevisionsButton.addEventListener('click', function () {
-    if (editor2) {
-        editor2.documentEditor.showRevisions = !editor2.documentEditor.showRevisions;
-        showRevisionsButtonEJ.content = editor2.documentEditor.showRevisions ? 'Hide Review Pane' : 'Show Review Pane';
-    }
-});
-
-function onCompare(originalFile, revisedFile, showResult) {
-    var formatTypeOriginalFile = originalFile.name.slice(originalFile.name.lastIndexOf('.')).toLowerCase();
-    var formatTypeRevisedFile = revisedFile.name.slice(revisedFile.name.lastIndexOf('.')).toLowerCase();
-    if (isSupportedFormatType(formatTypeOriginalFile) && isSupportedFormatType(formatTypeRevisedFile)) {
-        downloadButtonEJ.disabled = true;
-        showRevisionsButtonEJ.content = 'Show Review Pane';
-        showHideWaitingIndicator(true);
-        setTimeout(async function () {
-            try {
-                if (showResult) {
-                    if (originalFile) await openFileInEditor(originalFile, editor1);
-                    if (originalFile && revisedFile) {
-                        await loadComparedDocumentAndOpen(originalFile, revisedFile);
-                        downloadButtonEJ.disabled = false;
-                    }
-                } else {
-                    if (originalFile) await openFileInEditor(originalFile, editor1);
-                    if (revisedFile) {
-                        await openFileInEditor(revisedFile, editor2);
-                        downloadButtonEJ.disabled = false;
-                    }
-                }
-            } catch (error) {
-                alert('Failed to complete comparison: ' + error.message);
-            }
-            showHideWaitingIndicator(false);
-        }, 0);
-    }
-    else {
-        alert('The source and revised file should be either in SFDT or DOCX. Please try again.');
-        compareButtonEJ.disabled = true;
-        downloadButtonEJ.disabled = true;
-    }
-}
-
-function onDownload() {
-    if (editor2 && editor2.documentEditor)
-        editor2.documentEditor.save('Result', 'Docx');
-}
-
-function isSupportedFormatType(formatType) {
-    return ['.docx', '.sfdt'].includes(formatType);
-}
-
-function openFileInEditor(file, editor) {
-    return new Promise(function (resolve, reject) {
-        var formatType = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
-        if (formatType === '.sfdt') {
-            var reader = new FileReader();
-            reader.onload = function (e) {
-                if (editor && editor.documentEditor) {
-                    editor.documentEditor.showRevisions = false;
-                    editor.documentEditor.open(e.target.result);
-                    resolve();
-                } else reject(new Error('Editor not ready'));
-            };
-            reader.onerror = reject;
-            reader.readAsText(file);
-        }
-        else if (isSupportedFormatType(formatType)) {
-            var formData = new FormData();
-            formData.append('file', file);
-            fetch(serviceUrl + 'Import', {
-                method: 'POST',
-                body: formData
-            })
-                .then(r => r.ok ? r.text() : Promise.reject(new Error('Failed import')))
-                .then(sfdtString => {
-                    if (editor && editor.documentEditor) {
-                        editor.documentEditor.showRevisions = false;
-                        editor.documentEditor.open(sfdtString);
-                        resolve();
-                    } else reject(new Error('Editor not ready'));
-                })
-                .catch(reject);
-        }
-        else {
-            alert('Unsupported file type.');
-            compareButtonEJ.disabled = true;
-            downloadButtonEJ.disabled = true;
-            reject(new Error('Unsupported file type'));
-        }
+async function post(action, form) {
+    var response = await fetch('/api/documenteditor/' + action, {
+        method: 'POST', body: form, headers: { 'X-Document-Review': '1' }, mode: 'same-origin'
     });
+    if (!response.ok) {
+        var problem = await response.json().catch(function () { return {}; });
+        throw new Error(problem.message || (response.status === 429 ? 'The service is busy. Try again.' : 'The document service could not finish the request.'));
+    }
+    return response;
 }
 
-function loadComparedDocumentAndOpen(originalFile, revisedFile) {
-    return new Promise(function (resolve, reject) {
-        var formData = new FormData();
-        formData.append('originalFile', originalFile);
-        formData.append('revisedFile', revisedFile);
-        formData.append('author', 'Author');
-        formData.append('dateTime', new Date().toISOString());
-        fetch(serviceUrl + 'CompareDocuments', {
-            method: 'POST',
-            body: formData
-        })
-            .then(r => r.ok ? r.text() : Promise.reject(new Error('Compare failed')))
-            .then(sfdtString => {
-                if (editor2 && editor2.documentEditor) {
-                    editor2.documentEditor.showRevisions = false;
-                    editor2.documentEditor.open(sfdtString);
-                    resolve();
-                } else reject(new Error('Editor not ready'));
-            })
-            .catch(reject);
-    });
+compare.element.addEventListener('click', async function () {
+    if (ready && !window.confirm('Replace the current review and discard any unsaved changes?')) return;
+    busy = true;
+    clearReview();
+    updateControls();
+    status('Comparing documents…');
+    try {
+        var form = new FormData();
+        form.append('original', originalInput.files[0]);
+        form.append('revised', revisedInput.files[0]);
+        var documents = await (await post('Compare', form)).json();
+        original.open(JSON.stringify(documents.original));
+        result.isReadOnly = false;
+        result.open(JSON.stringify(documents.comparison));
+        result.enableTrackChanges = true;
+        result.showRevisions = result.revisions.length > 0;
+        ready = true;
+        status(result.revisions.length ?
+            'Use the review pane to inspect, accept, or reject each change. Select text and choose Comments to add a note.' :
+            'No tracked changes found. You can comment, save the DOCX, or export a PDF.');
+    } catch (error) {
+        clearReview();
+        status(error.message, true);
+    } finally {
+        busy = false;
+        updateControls();
+    }
+});
+
+review.element.addEventListener('click', function () { result.showRevisions = true; });
+
+function approved() {
+    if (result.revisions.length === 0) return true;
+    result.showRevisions = true;
+    status('Accept or reject all tracked changes before saving an approved copy.', true);
+    return false;
 }
+
+download.element.addEventListener('click', function () {
+    if (approved()) result.save('approved-document', 'Docx');
+});
+
+pdf.element.addEventListener('click', async function () {
+    if (!approved()) return;
+    busy = true;
+    updateControls();
+    status('Exporting PDF…');
+    try {
+        var form = new FormData();
+        form.append('document', await result.saveAsBlob('Docx'), 'approved-document.docx');
+        var blob = await (await post('Pdf', form)).blob();
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement('a');
+        link.href = url;
+        link.download = 'approved-document.pdf';
+        link.click();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        status('PDF downloaded.');
+    } catch (error) {
+        status(error.message, true);
+    } finally {
+        busy = false;
+        updateControls();
+    }
+});

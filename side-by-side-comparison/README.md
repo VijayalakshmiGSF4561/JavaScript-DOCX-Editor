@@ -1,94 +1,32 @@
-# JavaScript (ES5) DOCX Editor – Side by Side Document Comparison
+# Side-by-side DOCX comparison and review
 
-## Introduction
+This sample pairs the Syncfusion JavaScript DOCX Editor with a self-hosted ASP.NET Core service. Syncfusion DocIO compares an original and a revised DOCX. The service converts the original and the comparison, including tracked revisions, to Syncfusion Document Text (SFDT) for the browser. Neither file goes to a public demo service.
 
-This sample demonstrates how to compare two Word documents side by side using the Syncfusion<sup style="font-size:70%">&reg;</sup> [JavaScript (ES5) DOCX Editor](https://www.syncfusion.com/docx-editor-sdk/javascript-docx-editor?utm_source=github&utm_medium=listing&utm_campaign=github-javascript-es5-docx-editor-examples) (Document Editor). The sample allows users to upload an original and a revised document, compare them using the Document Editor web service, and view the comparison results with tracked changes.
+## Review a comparison
 
-## Prerequisites
+1. Choose the original and revised DOCX files. Each can be up to 10 MiB.
+2. Select **Compare documents**. The original opens read-only on the left. The comparison opens on the right. The editors synchronize scroll positions where supported; matching text may not line up if the page layouts differ.
+3. Use the review pane to inspect, accept, or reject insertions and deletions. Select text and choose **Comments** in the comparison editor to leave a note.
+4. Resolve all tracked changes, then select **Save approved DOCX** or **Export PDF**. The browser saves the DOCX, including comments. PDF export sends the reviewed DOCX to the same service, where DocIO Renderer converts it to PDF. Keep the DOCX if you need editable comments or a review record.
 
-* Visual Studio Code (optional, but recommended for editing and browsing the sample)
-* A modern web browser
+## Hosting and document handling
 
-## How to Run the Application
+The `server/DocumentReview.csproj` project targets .NET 10 and serves the page and API from the same origin. Set `SYNCFUSION_LICENSE_KEY` through the server environment or secret store. PDF layout depends on the fonts installed on the server.
 
-Since this sample is built on plain HTML and JavaScript (ES5), no build tools or package installation are required.
+The service binds to loopback by default. For a shared deployment, put it behind an authenticated HTTPS reverse proxy, restrict `AllowedHosts` to the serving hostname, and keep the backend private. The request header guard blocks cross-origin forms; it does not authenticate users. For a confidential deployment, serve the pinned Syncfusion scripts, styles, and fonts from a trusted internal source instead of the sample CDN, and restrict outbound access to what the deployment needs.
 
-### Configuration
+The service checks file extensions, ZIP package structure, and size before conversion. It limits concurrent document processing and returns errors without exposing document content. Uploads and generated data stay in request-scoped memory, with no public download paths, saved upload files, or response caching. Disable proxy and application request-body logging and proxy disk buffering for these routes.
 
-No additional configuration is required.
+## Service interfaces
 
-This sample is already configured to use the online Syncfusion Document Editor service:
+| Route | Multipart fields | Response |
+| --- | --- | --- |
+| `POST /api/documenteditor/Compare` | `original`, `revised` | JSON with `original` and `comparison` SFDT objects |
+| `POST /api/documenteditor/Pdf` | `document` | PDF attachment |
 
-```javascript
-var serviceUrl = 'https://document.syncfusion.com/web-services/docx-editor/api/documenteditor/'; //only for demo purpose.
-```
+Both routes require `X-Document-Review: 1`. The smoke test in `server/smoke-test.py` checks invalid uploads, the request guard, the returned tracked revisions, and PDF output. It accepts `REVIEW_TEST_URL` to target the running sample service.
 
-Since the sample consumes the hosted web service, you do **not** need to download, build, or run any ASP.NET Core Web API project.
+## Reference implementations
 
-### Run the Application
-
-Open `index.html` from the `Side-by-Side-Comparison` folder in a browser. Alternatively, serve the folder with any static file server (such as Visual Studio Code **Live Server**) and browse to the hosted page.
-
-### Verify the Sample
-
-1. Launch the application. Two editors open side by side with default documents loaded.
-2. Click **Choose file** under **Original document** and select a DOCX or SFDT file.
-3. Click **Choose file** under **Revised document** and select another version of the same document.
-4. Click **Compare**.
-5. The application sends both documents to the online Document Editor service.
-6. The comparison result is displayed in the right-side editor with tracked changes (when **Show comparison results with tracked changes** is checked). Otherwise, the revised document is displayed in the right-side editor.
-7. Use **Show Review Pane** to review insertions, deletions, and formatting changes.
-8. Click **Download Result Document** to save the comparison result as a DOCX file with tracked changes preserved.
-
----
-
-## Demo
-
-<p align="center">
-  <img
-    src="images/compare-documents-demo-javascript-es5-docx-editor.gif"
-    alt="JavaScript (ES5) DOCX Editor Compare Documents Demo"
-    width="1000" />
-</p>
-
----
-
-# Project Workflow
-
-The application follows the workflow below:
-
-1. User uploads the original document.
-2. User uploads the revised document.
-3. Both documents are sent to the Syncfusion online Document Editor service.
-4. The service:
-   - Imports the DOCX files.
-   - Compares both documents.
-   - Generates a document with tracked revisions.
-5. The comparison result is returned in SFDT format.
-6. The application loads the original document in the left editor.
-7. The compared document (or revised document) is loaded in the right editor for side-by-side review.
-
-```
-Original DOCX
-        │
-        │
-        ▼
-JavaScript (ES5) Application
-        │
-        │
-        ▼
-Syncfusion Online Document Editor Service
-        │
-        ├── Import Original
-        ├── Import Revised
-        └── Compare Documents
-                │
-                ▼
-      Compared SFDT Document
-                │
-                ▼
-JavaScript (ES5) DOCX Editor
-        │
-        ├── Left Editor  → Original
-        └── Right Editor → Compared / Revised
-```
+- [Suggestion review server](https://github.com/SyncfusionExamples/react-docx-editor-suggestion-review/tree/master/Server-Side)
+- [ASP.NET Core Document Editor web service](https://github.com/SyncfusionExamples/EJ2-Document-Editor-Web-Services/tree/master/ASP.NET%20Core)
