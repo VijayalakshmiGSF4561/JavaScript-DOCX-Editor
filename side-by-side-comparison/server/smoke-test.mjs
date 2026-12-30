@@ -1,46 +1,8 @@
 import assert from 'node:assert/strict';
-import { crc32, inflateRawSync } from 'node:zlib';
+import { readFile } from 'node:fs/promises';
+import { inflateRawSync } from 'node:zlib';
 
 const base = process.env.REVIEW_TEST_URL ?? 'http://127.0.0.1:5087';
-
-function docx(text) {
-    const parts = {
-        '[Content_Types].xml': '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
-        '_rels/.rels': '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
-        'word/document.xml': `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`
-    };
-    // Build a ZIP with stored entries so the test needs no external packages or fixtures.
-    const entries = [];
-    const directory = [];
-    let offset = 0;
-    for (const [path, xml] of Object.entries(parts)) {
-        const name = Buffer.from(path);
-        const data = Buffer.from(xml);
-        const local = Buffer.alloc(30);
-        local.writeUInt32LE(0x04034b50);
-        local.writeUInt16LE(20, 4);
-        local.writeUInt32LE(crc32(data), 14);
-        local.writeUInt32LE(data.length, 18);
-        local.writeUInt32LE(data.length, 22);
-        local.writeUInt16LE(name.length, 26);
-        const central = Buffer.alloc(46);
-        central.writeUInt32LE(0x02014b50);
-        central.writeUInt16LE(20, 4);
-        local.copy(central, 6, 4, 30);
-        central.writeUInt32LE(offset, 42);
-        entries.push(local, name, data);
-        directory.push(central, name);
-        offset += local.length + name.length + data.length;
-    }
-    const centralDirectory = Buffer.concat(directory);
-    const end = Buffer.alloc(22);
-    end.writeUInt32LE(0x06054b50);
-    end.writeUInt16LE(Object.keys(parts).length, 8);
-    end.writeUInt16LE(Object.keys(parts).length, 10);
-    end.writeUInt32LE(centralDirectory.length, 12);
-    end.writeUInt32LE(offset, 16);
-    return Buffer.concat([...entries, centralDirectory, end]);
-}
 
 function upload(action, files, guarded = true) {
     const body = new FormData();
@@ -57,8 +19,8 @@ function sfdt(document) {
     return JSON.parse(inflateRawSync(zip.subarray(start, start + zip.readUInt32LE(18))));
 }
 
-const original = docx('The original text.');
-const revised = docx('The revised text.');
+const original = await readFile(new URL('../documents/subcontract-v1.docx', import.meta.url));
+const revised = await readFile(new URL('../documents/subcontract-v2.docx', import.meta.url));
 const files = [['original', 'original.docx', original], ['revised', 'revised.docx', revised]];
 assert.equal((await upload('Compare', files, false)).status, 403);
 assert.equal((await upload('Compare', [['original', 'original.txt', original], files[1]])).status, 400);
@@ -68,8 +30,21 @@ const response = await upload('Compare', files);
 assert.equal(response.status, 200);
 assert.equal(response.headers.get('cache-control'), 'no-store');
 const comparison = await response.json();
-assert.ok(!sfdt(comparison.original).r?.length);
-assert.ok(sfdt(comparison.comparison).r.length >= 2);
+const baseline = sfdt(comparison.original);
+const tracked = sfdt(comparison.comparison);
+assert.ok(!baseline.r?.length);
+const paragraphs = tracked.sec.flatMap(section => section.b.map(block => block.i));
+const types = new Map(tracked.r.map(revision => [revision.rid, revision.rt]));
+assert.deepEqual(paragraphs.flat().filter(run => run.rids).map(run =>
+    [run.tlp, run.rids.map(id => types.get(id))]), [
+    ['€86,000', [2]], ['€92,500', [1]], ['30 June', [2]], ['15 July', [1]]
+]);
+for (const clause of ['Retention:', 'Warranty:']) {
+    const before = baseline.sec.flatMap(section => section.b).find(block => block.i[0].tlp.startsWith(clause));
+    const after = paragraphs.find(runs => runs[0].tlp.startsWith(clause));
+    assert.ok(before && after);
+    assert.deepEqual(after, before.i);
+}
 const pdf = await upload('Pdf', [['document', 'reviewed.docx', revised]]);
 assert.equal(pdf.status, 200);
 assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
